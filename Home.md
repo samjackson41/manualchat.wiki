@@ -43,6 +43,19 @@ flowchart TD
 | `chat` | `END` | conditional | `_route()` returns `END` when there are no `tool_calls` |
 | `tools` | `chat` | static | always (forms the loop) |
 
+## Tools available
+
+The model sees the OpenAI function-calling schemas in `TOOL_SCHEMAS`; when it
+chooses a tool, the `tools` node runs the matching executor from `TOOL_REGISTRY`
+(both defined in `backend/tools.py`).
+
+| Tool | Parameters | What it does |
+|------|------------|--------------|
+| `calculator` | `expression: string` | Safely evaluates a simple arithmetic expression (`+ - * / // % **` and parentheses) via a whitelisted AST walk — no `eval()`. Returns the numeric result, or an error string for unsupported syntax. |
+
+**Not yet available** (planned in IMPLEMENTATION Task 4; see "How the shape evolves"
+below): `search_manual`, `extract_specs`, `get_page_text`.
+
 ## State — `AgentState`
 
 | Field | Type | Merger | Purpose |
