@@ -52,9 +52,15 @@ chooses a tool, the `tools` node runs the matching executor from `TOOL_REGISTRY`
 | Tool | Parameters | What it does |
 |------|------------|--------------|
 | `calculator` | `expression: string` | Safely evaluates a simple arithmetic expression (`+ - * / // % **` and parentheses) via a whitelisted AST walk — no `eval()`. Returns the numeric result, or an error string for unsupported syntax. |
+| `search_manual` | `query: string`, `vehicle_id: string`, `manual_id: string?`, `top_k: integer?` | Stub. Returns sample text chunks with page numbers, and copies the `vehicle_id` and `manual_id` from the call. |
+| `extract_specs` | `subject: string`, `vehicle_id: string`, `manual_id: string?` | Stub. Returns sample key and value specs with units and page numbers. |
+| `get_page_text` | `page_numbers: integer[]`, `manual_id: string`, `vehicle_id: string?` | Stub. Returns the full text of the requested pages for the given manual. |
 
-**Not yet available** (planned in IMPLEMENTATION Task 4; see "How the shape evolves"
-below): `search_manual`, `extract_specs`, `get_page_text`.
+A stub is a temporary body that returns sample data. The three RAG tools are
+stubs, so the graph loop runs end to end before real retrieval is in place. The
+stubs answer for any vehicle, and no manual is built into them. IMPLEMENTATION
+Task 4 replaces the bodies, not the contracts (see "How the shape evolves"
+below).
 
 ## State — `AgentState`
 
@@ -67,8 +73,9 @@ below): `search_manual`, `extract_specs`, `get_page_text`.
 
 - **System prompt** — add a `system` message at the head of `messages` before the
   first `chat` call. No new node.
-- **RAG tools** — `search_manual`, `extract_specs`, `get_page_text` land in the same
-  `TOOL_SCHEMAS` / `TOOL_REGISTRY` in `backend/tools.py`. No graph change.
+- **RAG tools** — `search_manual`, `extract_specs`, and `get_page_text` are
+  registered in `TOOL_SCHEMAS` and `TOOL_REGISTRY` in `backend/tools.py`. Real
+  retrieval replaces the executor bodies only. No graph change.
 - **Memory** — add a `summary` field plus a compaction node, and a checkpointer
   (`InMemorySaver` now, `RedisSaver` later). This is the change that grows the graph.
 
