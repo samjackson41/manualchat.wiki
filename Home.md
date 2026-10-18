@@ -85,3 +85,8 @@ in-Qdrant table retrieval); it keeps values verbatim and moves to the
 1. Open `backend/agent/graph.py` and read `build_graph()`.
 2. Compare the `Diagram`, `Nodes`, `Edges`, and `State` sections above.
 3. Update this page in the same commit/PR as any graph change.
+
+## Related pages
+
+[Accuracy eval set](Accuracy-Eval-Set) holds the fixed question set for accuracy
+testing.
