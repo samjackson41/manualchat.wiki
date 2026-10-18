@@ -31,7 +31,7 @@ flowchart TD
 
 | Node | Function | What it does |
 |------|----------|--------------|
-| `chat` | `chat_node()` | Calls `llm.chat()` with the OpenAI tool schemas (`TOOL_SCHEMAS`) and appends an `AIMessage` (with any requested `tool_calls`) to `messages`. |
+| `chat` | `chat_node()` | Calls the model with the OpenAI tool schemas (`TOOL_SCHEMAS`) and appends an `AIMessage` (with any requested `tool_calls`) to `messages`. When `state["stream"]` is true it calls `llm.stream_chat()` and emits each content delta through the custom stream writer, then appends the assembled `AIMessage`. |
 | `tools` | `tool_node()` | Runs each pending `tool_call` in the last `AIMessage` via `TOOL_REGISTRY`, merging the state's `vehicle_id` into every tool that takes it, and appends one `ToolMessage` per call (including clean errors for unknown tools or bad arguments). |
 
 ## Edges
@@ -70,6 +70,7 @@ in-Qdrant table retrieval); it keeps values verbatim and moves to the
 | `messages` | `list[BaseMessage]` | `add_messages` | The conversation; node outputs are merged in. |
 | `model` | `str` | plain assignment | Per-request model override (DECISIONS M3). |
 | `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). The `tools` node overrides the model's `vehicle_id` argument with this value for every tool that takes it. |
+| `stream` | `bool` | plain assignment | When true, the `chat` node streams the reply — each content delta goes through the custom stream writer, consumed by `POST /chat/stream`; when false it returns the full reply in one AIMessage. |
 
 ## How the shape evolves
 
