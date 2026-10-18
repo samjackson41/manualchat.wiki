@@ -68,6 +68,7 @@ below).
 |-------|------|--------|---------|
 | `messages` | `list[BaseMessage]` | `add_messages` | The conversation; node outputs are merged in. |
 | `model` | `str` | plain assignment | Per-request model override (DECISIONS M3). |
+| `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). Retrieval reads it when real Qdrant search lands (Task 4). |
 
 ## How the shape evolves (from `graph.py` roadmap)
 
@@ -84,6 +85,3 @@ below).
 1. Open `backend/agent/graph.py` and read `build_graph()`.
 2. Compare the `Diagram`, `Nodes`, `Edges`, and `State` sections above.
 3. Update this page in the same commit/PR as any graph change.
-
-> **Branch note.** The `chat -> tools -> chat` loop currently lives on the
-> `feat/langgraph-tool-loop` branch and reaches `main` on merge.
