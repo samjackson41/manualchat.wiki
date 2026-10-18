@@ -23,7 +23,7 @@ flowchart TD
     chat -->|"_route(): reply has tool_calls"| tools
     chat -->|"_route(): reply has no tool_calls"| END([END])
 
-    tools["tools · tool_node()<br/>run pending tool calls from last AI message,<br/>append one ToolMessage each"]
+    tools["tools · tool_node()<br/>run pending tool calls, injecting the state's<br/>vehicle_id into retrieval tools"]
     tools --> chat
 ```
 
@@ -32,7 +32,7 @@ flowchart TD
 | Node | Function | What it does |
 |------|----------|--------------|
 | `chat` | `chat_node()` | Calls `llm.chat()` with the OpenAI tool schemas (`TOOL_SCHEMAS`) and appends an `AIMessage` (with any requested `tool_calls`) to `messages`. |
-| `tools` | `tool_node()` | Runs each pending `tool_call` in the last `AIMessage` via `TOOL_REGISTRY` and appends one `ToolMessage` per call (including clean errors for unknown tools or bad arguments). |
+| `tools` | `tool_node()` | Runs each pending `tool_call` in the last `AIMessage` via `TOOL_REGISTRY`, merging the state's `vehicle_id` into every tool that takes it, and appends one `ToolMessage` per call (including clean errors for unknown tools or bad arguments). |
 
 ## Edges
 
@@ -53,12 +53,15 @@ chooses a tool, the `tools` node runs the matching executor from `TOOL_REGISTRY`
 |------|------------|--------------|
 | `calculator` | `expression: string` | Safely evaluates a simple arithmetic expression (`+ - * / // % **` and parentheses) via a whitelisted AST walk — no `eval()`. Returns the numeric result, or an error string for unsupported syntax. |
 | `search_manual` | `query: string`, `vehicle_id: string`, `manual_id: string?`, `top_k: integer?` | Calls `retrieval.search` and returns reranked chunks with page citations. `top_k` maps to the retrieval `top_n` (default `retrieval_top_n`). |
-| `extract_specs` | `subject: string`, `vehicle_id: string`, `manual_id: string?` | Reads `tables.json`, matches the subject against table captions and row labels, and returns the matched rows verbatim (an empty list when nothing matches). |
+| `extract_specs` | `subject: string`, `vehicle_id: string`, `manual_id: string?` | Reads `tables.json` for the vehicle's enabled manuals, matches the subject against table captions and row labels, and returns the matched rows verbatim (an empty list when nothing matches; disabled manuals are skipped). |
 | `get_page_text` | `page_numbers: integer[]`, `manual_id: string`, `vehicle_id: string?` | Reads the full, unchunked text of each requested physical page from `page_text/page_NNNN.txt`. |
 
 The three RAG tools use real retrieval (IMPLEMENTATION Task 4). Their executor
 bodies call `backend.retrieval` or read a manual's ingest output from disk; the
-tool schemas and output contracts are unchanged.
+tool schemas and output contracts are unchanged. `extract_specs` reads
+`tables.json` directly (a deliberate POC deviation from DECISIONS L1's
+in-Qdrant table retrieval); it keeps values verbatim and moves to the
+`is_table` search path when the spec ledger lands.
 
 ## State — `AgentState`
 
@@ -66,17 +69,16 @@ tool schemas and output contracts are unchanged.
 |-------|------|--------|---------|
 | `messages` | `list[BaseMessage]` | `add_messages` | The conversation; node outputs are merged in. |
 | `model` | `str` | plain assignment | Per-request model override (DECISIONS M3). |
-| `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). Retrieval reads it to scope search and spec extraction to one vehicle. |
+| `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). The `tools` node overrides the model's `vehicle_id` argument with this value for every tool that takes it. |
 
-## How the shape evolves (from `graph.py` roadmap)
+## How the shape evolves
 
-- **System prompt** — add a `system` message at the head of `messages` before the
-  first `chat` call. No new node.
-- **RAG tools** — `search_manual`, `extract_specs`, and `get_page_text` are
-  registered in `TOOL_SCHEMAS` and `TOOL_REGISTRY` in `backend/tools.py`. Real
-  retrieval replaces the executor bodies only. No graph change.
-- **Memory** — add a `summary` field plus a compaction node, and a checkpointer
-  (`InMemorySaver` now, `RedisSaver` later). This is the change that grows the graph.
+- **Landed** — the system prompt (a leading `system` message before the first
+  `chat` call) and the RAG tools (registered in `TOOL_SCHEMAS`/`TOOL_REGISTRY`,
+  with `vehicle_id` injected from state). Neither added a node.
+- **Memory (next)** — add a `summary` field plus a compaction node, and a
+  checkpointer (`InMemorySaver` now, `RedisSaver` later). This is the change
+  that grows the graph (MEMORY_DESIGN §4-5).
 
 ## Keeping this page current
 
