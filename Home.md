@@ -52,15 +52,13 @@ chooses a tool, the `tools` node runs the matching executor from `TOOL_REGISTRY`
 | Tool | Parameters | What it does |
 |------|------------|--------------|
 | `calculator` | `expression: string` | Safely evaluates a simple arithmetic expression (`+ - * / // % **` and parentheses) via a whitelisted AST walk — no `eval()`. Returns the numeric result, or an error string for unsupported syntax. |
-| `search_manual` | `query: string`, `vehicle_id: string`, `manual_id: string?`, `top_k: integer?` | Stub. Returns sample text chunks with page numbers, and copies the `vehicle_id` and `manual_id` from the call. |
-| `extract_specs` | `subject: string`, `vehicle_id: string`, `manual_id: string?` | Stub. Returns sample key and value specs with units and page numbers. |
-| `get_page_text` | `page_numbers: integer[]`, `manual_id: string`, `vehicle_id: string?` | Stub. Returns the full text of the requested pages for the given manual. |
+| `search_manual` | `query: string`, `vehicle_id: string`, `manual_id: string?`, `top_k: integer?` | Calls `retrieval.search` and returns reranked chunks with page citations. `top_k` maps to the retrieval `top_n` (default `retrieval_top_n`). |
+| `extract_specs` | `subject: string`, `vehicle_id: string`, `manual_id: string?` | Reads `tables.json`, matches the subject against table captions and row labels, and returns the matched rows verbatim (an empty list when nothing matches). |
+| `get_page_text` | `page_numbers: integer[]`, `manual_id: string`, `vehicle_id: string?` | Reads the full, unchunked text of each requested physical page from `page_text/page_NNNN.txt`. |
 
-A stub is a temporary body that returns sample data. The three RAG tools are
-stubs, so the graph loop runs end to end before real retrieval is in place. The
-stubs answer for any vehicle, and no manual is built into them. IMPLEMENTATION
-Task 4 replaces the bodies, not the contracts (see "How the shape evolves"
-below).
+The three RAG tools use real retrieval (IMPLEMENTATION Task 4). Their executor
+bodies call `backend.retrieval` or read a manual's ingest output from disk; the
+tool schemas and output contracts are unchanged.
 
 ## State — `AgentState`
 
@@ -68,7 +66,7 @@ below).
 |-------|------|--------|---------|
 | `messages` | `list[BaseMessage]` | `add_messages` | The conversation; node outputs are merged in. |
 | `model` | `str` | plain assignment | Per-request model override (DECISIONS M3). |
-| `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). Retrieval reads it when real Qdrant search lands (Task 4). |
+| `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). Retrieval reads it to scope search and spec extraction to one vehicle. |
 
 ## How the shape evolves (from `graph.py` roadmap)
 
