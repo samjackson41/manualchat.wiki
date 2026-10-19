@@ -8,45 +8,64 @@
 
 ## Summary
 
-One loop, two nodes: **`chat -> tools -> chat`**. `chat` calls the model with the
-registered tool schemas; when the reply asks for a tool call, `tools` executes it
-and returns `ToolMessage`s, and the loop repeats until the model answers without a
-tool call.
+A supervisor loop over one retrieval worker: **`supervisor -> worker -> supervisor
+-> ... -> synthesize`**. `supervisor` reads the question and what the worker has
+found, then decides whether the worker keeps searching the manual or the graph
+synthesizes. `worker` runs the tool loop (calculator plus the three RAG tools).
+`synthesize` writes the final markdown answer with `[Page N]` citations.
+
+The model the user picked (`state["model"]`) selects a tier that fixes the
+supervisor and worker models and their reasoning effort:
+
+| Tier | Trigger slug | Supervisor | Retrieval worker |
+|------|--------------|------------|------------------|
+| `fast` | `~deepseek/deepseek-flash-latest` | Flash, `reasoning_effort=high` | Flash, `reasoning_effort=low` |
+| `pro` | `~deepseek/deepseek-pro-latest` | Pro, `reasoning_effort=max` | Flash, `reasoning_effort=high` |
+
+`supervisor` and `synthesize` run on the tier's supervisor model; `worker` runs on
+the tier's sub model. A hop cap (`AGENT_MAX_HOPS`, default 4) forces synthesis when
+the supervisor has not stopped, and `AGENT_MAX_TOOL_STEPS` (default 4) bounds the
+worker's tool loop.
 
 ## Diagram
 
 ```mermaid
 flowchart TD
-    START([START]) --> chat
+    START([START]) --> supervisor
 
-    chat["chat · chat_node()<br/>call LLM with TOOL_SCHEMAS,<br/>append assistant reply"]
-    chat -->|"_route(): reply has tool_calls"| tools
-    chat -->|"_route(): reply has no tool_calls"| END([END])
+    supervisor["supervisor · supervisor_node()<br/>read the question and the worker's findings;<br/>choose whether to keep searching"]
+    supervisor -->|"_route_supervisor(): next == worker"| worker
+    supervisor -->|"_route_supervisor(): next == synthesize"| synthesize
 
-    tools["tools · tool_node()<br/>run pending tool calls, injecting the state's<br/>vehicle_id into retrieval tools"]
-    tools --> chat
+    worker["worker · worker_node()<br/>run the tool loop (calculator + the three RAG tools),<br/>injecting the state's vehicle_id"]
+    worker --> supervisor
+
+    synthesize["synthesize · synthesize_node()<br/>write the final markdown answer with [Page N]<br/>citations"]
+    synthesize --> END([END])
 ```
 
 ## Nodes
 
 | Node | Function | What it does |
 |------|----------|--------------|
-| `chat` | `chat_node()` | Calls the model with the OpenAI tool schemas (`TOOL_SCHEMAS`) and appends an `AIMessage` (with any requested `tool_calls`) to `messages`. When `state["stream"]` is true it calls `llm.stream_chat()` and emits each content delta through the custom stream writer, then appends the assembled `AIMessage`. |
-| `tools` | `tool_node()` | Runs each pending `tool_call` in the last `AIMessage` via `TOOL_REGISTRY`, merging the state's `vehicle_id` into every tool that takes it, and appends one `ToolMessage` per call (including clean errors for unknown tools or bad arguments). |
+| `supervisor` | `supervisor_node()` | Reads the question and the worker's findings, then routes to `worker` for more search or to `synthesize`. It always gathers at least once and forces synthesis at the hop cap. Runs on the tier's supervisor model and effort. |
+| `worker` | `worker_node()` | Runs the tool loop: it offers `TOOL_SCHEMAS` and calls the model with the calculator and the three RAG tools, merging the state's `vehicle_id` into every tool that takes it. It records its last text turn as a findings block. Runs on the tier's sub model and effort. |
+| `synthesize` | `synthesize_node()` | Writes the final markdown answer with `[Page N]` citations from the gathered findings. Runs on the tier's supervisor model and effort. When `state["stream"]` is true it calls `llm.stream_chat()` and emits each content delta through the custom stream writer. |
 
 ## Edges
 
 | From | To | Kind | Condition |
 |------|----|------|-----------|
-| `START` | `chat` | static | always |
-| `chat` | `tools` | conditional | `_route()` returns `"tools"` when the last `AIMessage` has `tool_calls` |
-| `chat` | `END` | conditional | `_route()` returns `END` when there are no `tool_calls` |
-| `tools` | `chat` | static | always (forms the loop) |
+| `START` | `supervisor` | static | always |
+| `supervisor` | `worker` | conditional | `_route_supervisor()` returns `"worker"` when `state["next"]` is `"worker"` |
+| `supervisor` | `synthesize` | conditional | `_route_supervisor()` returns `"synthesize"` otherwise |
+| `worker` | `supervisor` | static | always (forms the loop) |
+| `synthesize` | `END` | static | always |
 
 ## Tools available
 
 The model sees the OpenAI function-calling schemas in `TOOL_SCHEMAS`; when it
-chooses a tool, the `tools` node runs the matching executor from `TOOL_REGISTRY`
+chooses a tool, the `worker` node runs the matching executor from `TOOL_REGISTRY`
 (both defined in `backend/tools.py`).
 
 | Tool | Parameters | What it does |
@@ -68,15 +87,19 @@ in-Qdrant table retrieval); it keeps values verbatim and moves to the
 | Field | Type | Merger | Purpose |
 |-------|------|--------|---------|
 | `messages` | `list[BaseMessage]` | `add_messages` | The conversation; node outputs are merged in. |
-| `model` | `str` | plain assignment | Per-request model override (DECISIONS M3). |
-| `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). The `tools` node overrides the model's `vehicle_id` argument with this value for every tool that takes it. |
-| `stream` | `bool` | plain assignment | When true, the `chat` node streams the reply — each content delta goes through the custom stream writer, consumed by `POST /chat/stream`; when false it returns the full reply in one AIMessage. |
+| `model` | `str` | plain assignment | Per-request model override (DECISIONS M3). It selects the tier. |
+| `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). The `worker` node overrides the model's `vehicle_id` argument with this value for every tool that takes it. |
+| `stream` | `bool` | plain assignment | When true, the `synthesize` node streams the answer — each content delta goes through the custom stream writer, consumed by `POST /chat/stream`. Supervisor and worker reasoning is internal and is not streamed. |
+| `gathered` | `list[str]` | `operator.add` | One findings block per worker hop, so the supervisor sees what the worker has found. |
+| `next` | `str` | plain assignment | The supervisor's routing decision: `worker` or `synthesize`. |
+| `hops` | `int` | plain assignment | Counts worker runs; the supervisor forces synthesis at `AGENT_MAX_HOPS`. |
 
 ## How the shape evolves
 
-- **Landed** — the system prompt (a leading `system` message before the first
-  `chat` call) and the RAG tools (registered in `TOOL_SCHEMAS`/`TOOL_REGISTRY`,
-  with `vehicle_id` injected from state). Neither added a node.
+- **Landed** — the system prompt (a leading `system` message before the worker
+  call) and the RAG tools (registered in `TOOL_SCHEMAS`/`TOOL_REGISTRY`, with
+  `vehicle_id` injected from state). The supervisor/worker/synthesize topology
+  and the tiered models replaced the earlier single loop (DECISIONS A1, M1).
 - **Memory (next)** — add a `summary` field plus a compaction node, and a
   checkpointer (`InMemorySaver` now, `RedisSaver` later). This is the change
   that grows the graph (MEMORY_DESIGN §4-5).
