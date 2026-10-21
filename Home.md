@@ -14,16 +14,18 @@ found, then decides whether the worker keeps searching the manual or the graph
 synthesizes. `worker` runs the tool loop (calculator plus the three RAG tools).
 `synthesize` writes the final markdown answer with `[Page N]` citations.
 
-The model the user picked (`state["model"]`) selects a tier that fixes the
-supervisor and worker models and their reasoning effort:
+The model the user picked (`state["model"]`) selects a tier that fixes a cheap
+working model (the routing check and the tool loop) and a strong authoring model
+(the answer):
 
-| Tier | Trigger slug | Supervisor | Retrieval worker |
-|------|--------------|------------|------------------|
-| `fast` | `~deepseek/deepseek-flash-latest` | Flash, `reasoning_effort=high` | Flash, `reasoning_effort=low` |
-| `pro` | `~deepseek/deepseek-pro-latest` | Pro, `reasoning_effort=max` | Flash, `reasoning_effort=high` |
+| Tier | Trigger slug | Working model (`sub_model`) | Authoring model (`supervisor_model`) |
+|------|--------------|------------------------------|--------------------------------------|
+| `fast` | `~deepseek/deepseek-flash-latest` | Flash, `reasoning_effort=low` | Flash, `reasoning_effort=high` |
+| `pro` | `~deepseek/deepseek-pro-latest` | Flash, `reasoning_effort=low` | Pro, `reasoning_effort=high` |
 
-`supervisor` and `synthesize` run on the tier's supervisor model; `worker` runs on
-the tier's sub model. A hop cap (`AGENT_MAX_HOPS`, default 4) forces synthesis when
+`supervisor` and `worker` run on the tier's working model; `synthesize` runs on
+the tier's authoring model, so the expensive model is spent only on the answer.
+A hop cap (`AGENT_MAX_HOPS`, default 4) forces synthesis when
 the supervisor has not stopped, and `AGENT_MAX_TOOL_STEPS` (default 4) bounds the
 worker's tool loop.
 
@@ -48,9 +50,9 @@ flowchart TD
 
 | Node | Function | What it does |
 |------|----------|--------------|
-| `supervisor` | `supervisor_node()` | Reads the question and the worker's findings, then routes to `worker` for more search or to `synthesize`. It always gathers at least once and forces synthesis at the hop cap. Runs on the tier's supervisor model and effort. |
-| `worker` | `worker_node()` | Runs the tool loop: it offers `TOOL_SCHEMAS` and calls the model with the calculator and the three RAG tools, merging the state's `vehicle_id` into every tool that takes it. It records its last text turn as a findings block. Runs on the tier's sub model and effort. |
-| `synthesize` | `synthesize_node()` | Writes the final markdown answer with `[Page N]` citations from the gathered findings. Runs on the tier's supervisor model and effort. When `state["stream"]` is true it calls `llm.stream_chat()` and emits each content delta through the custom stream writer. |
+| `supervisor` | `supervisor_node()` | Reads the question and the worker's findings, then routes to `worker` for more search or to `synthesize`. It always gathers at least once and forces synthesis at the hop cap. The routing check is a cheap two-way decision, so it runs on the tier's working model and effort. |
+| `worker` | `worker_node()` | Runs the tool loop: it offers `TOOL_SCHEMAS` and calls the model with the calculator and the three RAG tools, merging the state's `vehicle_id` into every tool that takes it. It records its last text turn as a findings block. Runs on the tier's working model and effort. |
+| `synthesize` | `synthesize_node()` | Writes the final markdown answer with `[Page N]` citations from the gathered findings. Runs on the tier's authoring model and effort, so the expensive model is spent only on the answer. When `state["stream"]` is true it calls `llm.stream_chat()` and emits each content delta through the custom stream writer. |
 
 ## Edges
 
