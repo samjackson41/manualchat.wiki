@@ -12,7 +12,7 @@ A supervisor loop over one retrieval worker: **`supervisor -> worker -> supervis
 -> ... -> synthesize`**. `supervisor` reads the question and what the worker has
 found, then decides whether the worker keeps searching the manual or the graph
 synthesizes. `worker` runs the tool loop (calculator plus the three RAG tools).
-`synthesize` writes the final markdown answer with `[Page N]` citations.
+`synthesize` writes the final markdown answer with `[Page N] (manual <manual_id>)` citations.
 
 The model the user picked (`state["model"]`) selects a tier that fixes a cheap
 working model (the routing check and the tool loop) and a strong authoring model
@@ -42,7 +42,7 @@ flowchart TD
     worker["worker · worker_node()<br/>run the tool loop (calculator + the three RAG tools),<br/>injecting the state's vehicle_id"]
     worker --> supervisor
 
-    synthesize["synthesize · synthesize_node()<br/>write the final markdown answer with [Page N]<br/>citations"]
+    synthesize["synthesize · synthesize_node()<br/>write the final markdown answer with [Page N]<br/>(manual <manual_id>) citations"]
     synthesize --> END([END])
 ```
 
@@ -52,7 +52,7 @@ flowchart TD
 |------|----------|--------------|
 | `supervisor` | `supervisor_node()` | Reads the question and the worker's findings, then routes to `worker` for more search or to `synthesize`. It always gathers at least once and forces synthesis at the hop cap. The routing check is a cheap two-way decision, so it runs on the tier's working model and effort. |
 | `worker` | `worker_node()` | Runs the tool loop: it offers `TOOL_SCHEMAS` and calls the model with the calculator and the three RAG tools, merging the state's `vehicle_id` into every tool that takes it. It records its last text turn as a findings block. When streaming, it emits a `tool_call` event before each tool runs and a `tool_result` event after. Runs on the tier's working model and effort. |
-| `synthesize` | `synthesize_node()` | Writes the final markdown answer with `[Page N]` citations from the gathered findings. Runs on the tier's authoring model and effort, so the expensive model is spent only on the answer. When `state["stream"]` is true it calls `llm.stream_chat()` and emits each content delta through the custom stream writer. |
+| `synthesize` | `synthesize_node()` | Writes the final markdown answer with `[Page N] (manual <manual_id>)` citations from the gathered findings. Runs on the tier's authoring model and effort, so the expensive model is spent only on the answer. When `state["stream"]` is true it calls `llm.stream_chat()` and emits each content delta through the custom stream writer. |
 
 ## Edges
 
@@ -74,7 +74,7 @@ chooses a tool, the `worker` node runs the matching executor from `TOOL_REGISTRY
 |------|------------|--------------|
 | `calculator` | `expression: string` | Safely evaluates a simple arithmetic expression (`+ - * / // % **` and parentheses) via a whitelisted AST walk — no `eval()`. Returns the numeric result, or an error string for unsupported syntax. |
 | `search_manual` | `query: string`, `manual_id: string?`, `top_k: integer?` | Calls `retrieval.search` and returns reranked chunks with page citations. `top_k` maps to the retrieval `top_n` (default `retrieval_top_n`). The `vehicle_id` is injected from state, not exposed to the model. |
-| `extract_specs` | `subject: string`, `manual_id: string?` | Reads `tables.json` for the vehicle's enabled manuals, matches the subject against table captions and row labels, and returns the matched rows verbatim (an empty list when nothing matches; disabled manuals are skipped). The `vehicle_id` is injected from state. |
+| `extract_specs` | `subject: string`, `manual_id: string?` | Reads `tables.json` for the vehicle's enabled manuals, matches the subject against table captions and row labels, and returns the matched rows verbatim, each with its `manual_id` and `page_number` (an empty list when nothing matches; disabled manuals are skipped). The `vehicle_id` is injected from state. |
 | `get_page_text` | `page_numbers: integer[]`, `manual_id: string` | Reads the full, unchunked text of each requested physical page from `page_text/page_NNNN.txt`. The `vehicle_id` is injected from state. |
 
 The three RAG tools use real retrieval (IMPLEMENTATION Task 4). Their executor
