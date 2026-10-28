@@ -73,9 +73,9 @@ chooses a tool, the `worker` node runs the matching executor from `TOOL_REGISTRY
 | Tool | Parameters | What it does |
 |------|------------|--------------|
 | `calculator` | `expression: string` | Safely evaluates a simple arithmetic expression (`+ - * / // % **` and parentheses) via a whitelisted AST walk — no `eval()`. Returns the numeric result, or an error string for unsupported syntax. |
-| `search_manual` | `query: string`, `vehicle_id: string`, `manual_id: string?`, `top_k: integer?` | Calls `retrieval.search` and returns reranked chunks with page citations. `top_k` maps to the retrieval `top_n` (default `retrieval_top_n`). |
-| `extract_specs` | `subject: string`, `vehicle_id: string`, `manual_id: string?` | Reads `tables.json` for the vehicle's enabled manuals, matches the subject against table captions and row labels, and returns the matched rows verbatim (an empty list when nothing matches; disabled manuals are skipped). |
-| `get_page_text` | `page_numbers: integer[]`, `manual_id: string`, `vehicle_id: string?` | Reads the full, unchunked text of each requested physical page from `page_text/page_NNNN.txt`. |
+| `search_manual` | `query: string`, `manual_id: string?`, `top_k: integer?` | Calls `retrieval.search` and returns reranked chunks with page citations. `top_k` maps to the retrieval `top_n` (default `retrieval_top_n`). The `vehicle_id` is injected from state, not exposed to the model. |
+| `extract_specs` | `subject: string`, `manual_id: string?` | Reads `tables.json` for the vehicle's enabled manuals, matches the subject against table captions and row labels, and returns the matched rows verbatim (an empty list when nothing matches; disabled manuals are skipped). The `vehicle_id` is injected from state. |
+| `get_page_text` | `page_numbers: integer[]`, `manual_id: string` | Reads the full, unchunked text of each requested physical page from `page_text/page_NNNN.txt`. The `vehicle_id` is injected from state. |
 
 The three RAG tools use real retrieval (IMPLEMENTATION Task 4). Their executor
 bodies call `backend.retrieval` or read a manual's ingest output from disk; the
@@ -90,7 +90,7 @@ in-Qdrant table retrieval); it keeps values verbatim and moves to the
 |-------|------|--------|---------|
 | `messages` | `list[BaseMessage]` | `add_messages` | The conversation; node outputs are merged in. |
 | `model` | `str` | plain assignment | Per-request model override (DECISIONS M3). It selects the tier. |
-| `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). The `worker` node overrides the model's `vehicle_id` argument with this value for every tool that takes it. |
+| `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). The `worker` node injects this value into every tool that takes a `vehicle_id` parameter; the tool schemas do not expose it to the model. |
 | `stream` | `bool` | plain assignment | When true, the `synthesize` node streams the answer and the `worker` node streams its tool calls — each content delta and tool event goes through the custom stream writer, consumed by `POST /chat/stream`. Supervisor and worker reasoning text is internal and is not streamed. |
 | `gathered` | `list[str]` | `operator.add` | One findings block per worker hop, so the supervisor sees what the worker has found. |
 | `next` | `str` | plain assignment | The supervisor's routing decision: `worker` or `synthesize`. |
