@@ -51,7 +51,7 @@ flowchart TD
 | Node | Function | What it does |
 |------|----------|--------------|
 | `supervisor` | `supervisor_node()` | Reads the question and the worker's findings, then routes to `worker` for more search or to `synthesize`. It always gathers at least once and forces synthesis at the hop cap. The routing check is a cheap two-way decision, so it runs on the tier's working model and effort. |
-| `worker` | `worker_node()` | Runs the tool loop: it offers `TOOL_SCHEMAS` and calls the model with the calculator and the three RAG tools, merging the state's `vehicle_id` into every tool that takes it. It records its last text turn as a findings block. Runs on the tier's working model and effort. |
+| `worker` | `worker_node()` | Runs the tool loop: it offers `TOOL_SCHEMAS` and calls the model with the calculator and the three RAG tools, merging the state's `vehicle_id` into every tool that takes it. It records its last text turn as a findings block. When streaming, it emits a `tool_call` event before each tool runs and a `tool_result` event after. Runs on the tier's working model and effort. |
 | `synthesize` | `synthesize_node()` | Writes the final markdown answer with `[Page N]` citations from the gathered findings. Runs on the tier's authoring model and effort, so the expensive model is spent only on the answer. When `state["stream"]` is true it calls `llm.stream_chat()` and emits each content delta through the custom stream writer. |
 
 ## Edges
@@ -91,7 +91,7 @@ in-Qdrant table retrieval); it keeps values verbatim and moves to the
 | `messages` | `list[BaseMessage]` | `add_messages` | The conversation; node outputs are merged in. |
 | `model` | `str` | plain assignment | Per-request model override (DECISIONS M3). It selects the tier. |
 | `vehicle_id` | `str \| None` | plain assignment | Scopes the conversation to one vehicle (SPECIFICATION §6). The `worker` node overrides the model's `vehicle_id` argument with this value for every tool that takes it. |
-| `stream` | `bool` | plain assignment | When true, the `synthesize` node streams the answer — each content delta goes through the custom stream writer, consumed by `POST /chat/stream`. Supervisor and worker reasoning is internal and is not streamed. |
+| `stream` | `bool` | plain assignment | When true, the `synthesize` node streams the answer and the `worker` node streams its tool calls — each content delta and tool event goes through the custom stream writer, consumed by `POST /chat/stream`. Supervisor and worker reasoning text is internal and is not streamed. |
 | `gathered` | `list[str]` | `operator.add` | One findings block per worker hop, so the supervisor sees what the worker has found. |
 | `next` | `str` | plain assignment | The supervisor's routing decision: `worker` or `synthesize`. |
 | `hops` | `int` | plain assignment | Counts worker runs; the supervisor forces synthesis at `AGENT_MAX_HOPS`. |
