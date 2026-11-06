@@ -1,4 +1,4 @@
-# LangGraph Graph Shape — current state
+# LangGraph Graph Shape
 
 > **Living document.** This page is the single source of truth for the current
 > shape of ManualChat's LangGraph state graph. Any change to the graph must update
